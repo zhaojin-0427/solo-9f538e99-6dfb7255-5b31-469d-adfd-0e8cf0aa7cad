@@ -95,6 +95,99 @@ CREATE TABLE IF NOT EXISTS plan_items (
     FOREIGN KEY (plan_id) REFERENCES plans(id),
     FOREIGN KEY (round_id, order_id) REFERENCES orders(round_id, id)
 );
+
+-- ---------------------------------------------------------------------------
+-- Costume handover (戏服交接): tags registered against a performance round
+-- with an initial custodian drawn from the round's wardrobe crew.
+-- ---------------------------------------------------------------------------
+
+-- One row per clothing tag (衣标) within a 场次. custody_version is bumped on
+-- every successful custody transfer so that an order created before a
+-- round-trip (A -> B -> A) stays stale even though the keeper id is back to A.
+CREATE TABLE IF NOT EXISTS costume_tags (
+    round_id              TEXT NOT NULL,
+    tag_id                TEXT NOT NULL,
+    name                  TEXT NOT NULL DEFAULT '',
+    initial_keeper_id     TEXT NOT NULL,
+    current_keeper_id     TEXT NOT NULL,
+    custody_version       INTEGER NOT NULL DEFAULT 0,
+    registered_at         REAL NOT NULL,
+    PRIMARY KEY (round_id, tag_id),
+    FOREIGN KEY (round_id) REFERENCES rounds(id),
+    FOREIGN KEY (round_id, initial_keeper_id) REFERENCES crew(round_id, id),
+    FOREIGN KEY (round_id, current_keeper_id) REFERENCES crew(round_id, id)
+);
+
+-- A handover order (交接单/开单): the sender (current custodian at creation)
+-- hands one or more tags to the named receiver. reserve=1 is a hard hold that
+-- blocks competing orders at creation; reserve=0 orders may coexist and the
+-- first batch signed wins the tag.
+CREATE TABLE IF NOT EXISTS handover_orders (
+    round_id      TEXT NOT NULL,
+    id            TEXT NOT NULL,
+    sender_id     TEXT NOT NULL,
+    receiver_id   TEXT NOT NULL,
+    reserve       INTEGER NOT NULL DEFAULT 0,
+    status        TEXT NOT NULL DEFAULT 'open'
+                  CHECK (status IN ('open', 'closed')),
+    note          TEXT NOT NULL DEFAULT '',
+    created_at    REAL NOT NULL,
+    closed_at     REAL,
+    PRIMARY KEY (round_id, id),
+    FOREIGN KEY (round_id) REFERENCES rounds(id),
+    FOREIGN KEY (round_id, sender_id) REFERENCES crew(round_id, id),
+    FOREIGN KEY (round_id, receiver_id) REFERENCES crew(round_id, id)
+);
+
+-- One row per tag on an order. Each item is signed independently by batch
+-- scans; cancellation only touches items still pending.
+CREATE TABLE IF NOT EXISTS handover_items (
+    round_id                TEXT NOT NULL,
+    order_id                TEXT NOT NULL,
+    tag_id                  TEXT NOT NULL,
+    base_custody_version    INTEGER NOT NULL,
+    status                  TEXT NOT NULL DEFAULT 'pending'
+                            CHECK (status IN ('pending', 'signed', 'cancelled')),
+    signed_at               REAL,
+    batch_id                TEXT,
+    PRIMARY KEY (round_id, order_id, tag_id),
+    FOREIGN KEY (round_id, order_id) REFERENCES handover_orders(round_id, id),
+    FOREIGN KEY (round_id, tag_id) REFERENCES costume_tags(round_id, tag_id)
+);
+
+-- One row per accepted scan batch (a batch is all-or-nothing).
+CREATE TABLE IF NOT EXISTS handover_batches (
+    batch_id      TEXT PRIMARY KEY,
+    round_id      TEXT NOT NULL,
+    order_id      TEXT NOT NULL,
+    receiver_id   TEXT NOT NULL,
+    tag_count     INTEGER NOT NULL,
+    created_at    REAL NOT NULL,
+    FOREIGN KEY (round_id, order_id) REFERENCES handover_orders(round_id, id)
+);
+
+-- Append-only custody trail: one row per tag transferred by a signed batch.
+CREATE TABLE IF NOT EXISTS custody_events (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    round_id            TEXT NOT NULL,
+    tag_id              TEXT NOT NULL,
+    order_id            TEXT NOT NULL,
+    batch_id            TEXT,
+    from_keeper_id      TEXT NOT NULL,
+    to_keeper_id        TEXT NOT NULL,
+    custody_version     INTEGER NOT NULL,
+    created_at          REAL NOT NULL,
+    FOREIGN KEY (round_id, tag_id) REFERENCES costume_tags(round_id, tag_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_costume_tags_keeper
+    ON costume_tags(round_id, current_keeper_id);
+CREATE INDEX IF NOT EXISTS idx_handover_items_tag
+    ON handover_items(round_id, tag_id);
+CREATE INDEX IF NOT EXISTS idx_handover_orders_round
+    ON handover_orders(round_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_custody_events_tag
+    ON custody_events(round_id, tag_id, id);
 """
 
 

@@ -21,12 +21,21 @@ from .schemas import ClaimIn, ClockIn, CompleteIn, RoundIn
 class APIError(Exception):
     """Domain error translated into a JSON error response by the app handler."""
 
-    def __init__(self, status_code: int, code: str, detail: str, reasons: list[str] | None = None):
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        detail: str,
+        reasons: list[str] | None = None,
+        conflicts: list[dict] | None = None,
+    ):
         super().__init__(detail)
         self.status_code = status_code
         self.code = code
         self.detail = detail
         self.reasons = reasons or []
+        # Structured per-tag conflicts for batch scans / order creation.
+        self.conflicts = conflicts or []
 
 
 # ---------------------------------------------------------------------------

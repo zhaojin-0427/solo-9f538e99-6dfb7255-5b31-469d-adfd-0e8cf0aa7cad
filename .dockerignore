@@ -5,6 +5,10 @@ __pycache__/
 *.db
 *.db-wal
 *.db-shm
+*.log
 .git/
 tests/
 README.md
+DELIVERY.md
+.runtime/
+scripts/

@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from . import database, services
+from .costume_routes import router as costume_router
 from .schemas import (
     ClaimIn,
     ClaimResponse,
@@ -31,12 +32,15 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Wardrobe Quick-Change Dispatch",
-    version="1.0.0",
+    title="Wardrobe Quick-Change & Costume Handover",
+    version="1.1.0",
     description=(
-        "Backstage quick-change dispatch. A wardrobe staff member claims an "
-        "order; the order is dispatched only when both it and every remaining "
-        "order can still be completed on time with the currently available staff."
+        "Backstage wardrobe service. "
+        "Part 1: quick-change dispatch — a staff member claims an order and it "
+        "is dispatched only when every order can still finish on time. "
+        "Part 2: costume handover (戏服交接) — register clothing tags and their "
+        "initial custodian per session, open multi-tag handover orders, and "
+        "receive scanned batches atomically with conflict reporting."
     ),
     lifespan=lifespan,
 )
@@ -44,10 +48,17 @@ app = FastAPI(
 
 @app.exception_handler(services.APIError)
 async def _api_error_handler(_: Request, exc: services.APIError) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": exc.detail, "code": exc.code, "reasons": exc.reasons},
-    )
+    content: dict = {
+        "detail": exc.detail,
+        "code": exc.code,
+        "reasons": exc.reasons,
+    }
+    if exc.conflicts:
+        content["conflicts"] = exc.conflicts
+    return JSONResponse(status_code=exc.status_code, content=content)
+
+
+app.include_router(costume_router)
 
 
 @app.exception_handler(Infeasible)
