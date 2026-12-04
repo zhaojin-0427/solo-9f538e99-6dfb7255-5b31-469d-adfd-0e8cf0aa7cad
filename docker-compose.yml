@@ -1,0 +1,14 @@
+services:
+  wardrobe:
+    build: .
+    container_name: wardrobe-dispatch
+    ports:
+      - "8000:8000"
+    volumes:
+      - wardrobe-data:/data
+    environment:
+      WARDROBE_DB: /data/wardrobe.db
+    restart: unless-stopped
+
+volumes:
+  wardrobe-data:
